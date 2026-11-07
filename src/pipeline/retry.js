@@ -113,7 +113,7 @@ export async function retranscribeMeeting(db, meetingId, { dataDir, deliver = nu
     ...baseCfg,
     ...(sttProvider ? { sttProvider } : {}),
     ...(whisperModel ? { whisperModel } : {}),
-    ...(sttModel !== undefined ? { sttModel } : {}),
+    ...(sttModel && typeof sttModel === 'string' && sttModel.trim() ? { sttModel: sttModel.trim() } : {}),
   };
 
   const nameById = new Map(db.listAttendees(meetingId).map((a) => [a.user_id, a.display_name]));

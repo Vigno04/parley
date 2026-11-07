@@ -115,6 +115,9 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null, env: 
       utterances: db.listUtterances(id),
       hasAudio: pcmCount > 0,
       pcmCount,
+      sttProvider: cfg.sttProvider,
+      sttModel: cfg.sttModel,
+      whisperModel: cfg.whisperModel,
       sttPrompt: cfg.sttPrompt || '',
       sttProviders: availableSttProviders(db, env),
       retry: { eligible: RETRYABLE_STATUSES.has(meeting.status) && plan.ok, action: plan.action, reason: plan.reason || null },
@@ -216,9 +219,9 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null, env: 
       const result = await retranscribeMeeting(db, id, {
         dataDir: env.dataDir,
         deliver,
-        sttProvider,
-        whisperModel,
-        sttModel,
+        sttProvider: typeof sttProvider === 'string' && sttProvider ? sttProvider : undefined,
+        whisperModel: typeof whisperModel === 'string' && whisperModel ? whisperModel : undefined,
+        sttModel: typeof sttModel === 'string' && sttModel.trim() ? sttModel.trim() : undefined,
       });
       if (!result.ok) {
         return res.status(502).json({ error: result.reason || 'Retranscription failed.', ...result });

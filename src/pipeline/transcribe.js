@@ -52,7 +52,8 @@ export async function transcribeTracks(rawTracks, cfg = {}, deps = {}) {
   // retrying the rest. A dead STT endpoint fails every track, so without
   // this the worker pool keeps hitting it forever (one fetch per track, but
   // the loop never breaks) — the user can't interrupt it via cancel/delete.
-  const maxConsecutiveFailures = Math.max(1, deps.maxConsecutiveFailures ?? 3);
+  // We allow at least double concurrency so concurrent in-flight tracks don't trip prematurely.
+  const maxConsecutiveFailures = Math.max(deps.maxConsecutiveFailures ?? 6, concurrency * 2);
   const startTime = Date.now();
 
   deps.onProgress?.({
@@ -69,7 +70,12 @@ export async function transcribeTracks(rawTracks, cfg = {}, deps = {}) {
       // Circuit breaker tripped: the endpoint is consistently failing, so
       // don't burn more requests on a dead backend. The caller (orchestrator)
       // sees the failures array and decides whether the meeting is recoverable.
-      if (consecutiveFailures >= maxConsecutiveFailures) return;
+      if (consecutiveFailures >= maxConsecutiveFailures) {
+        if (consecutiveFailures === maxConsecutiveFailures) {
+          console.warn(`[transcribe] Circuit breaker tripped after ${consecutiveFailures} consecutive track failures; skipping remaining tracks.`);
+        }
+        return;
+      }
       const t = tracks[i];
       const wavPath = t.pcmPath.replace(/\.pcm$/, '.wav');
       try {

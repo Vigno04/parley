@@ -366,28 +366,35 @@ function AskBox({ guildId, meetingId }) {
 }
 
 /* ── re-transcription modal ───────────────────────────────────────────── */
-function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone }) {
-  const [provider, setProvider] = useState(sttProviders[0]?.provider || 'sidecar');
-  const [whisperModel, setWhisperModel] = useState('small');
-  const [sttModel, setSttModel] = useState('');
+function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initialConfig = {} }) {
+  const defaultProv = sttProviders.find((p) => p.ok) || sttProviders[0];
+  const initialProv = initialConfig?.sttProvider || meeting?.sttProvider || defaultProv?.provider || 'sidecar';
+  const [provider, setProvider] = useState(initialProv);
+  const [whisperModel, setWhisperModel] = useState(initialConfig?.whisperModel || meeting?.whisperModel || 'small');
+
+  const activeProv = sttProviders.find((p) => (p.provider || p.id) === provider) || defaultProv;
+  const isSidecar = provider === 'sidecar';
+  const whisperModels = isSidecar ? (activeProv?.models || ['tiny', 'base', 'small', 'medium', 'large-v3', 'large-v3-turbo']) : [];
+  const cloudModels = !isSidecar ? (activeProv?.models || []) : [];
+
+  const initialSttModel = (provider === initialConfig?.sttProvider && initialConfig?.sttModel)
+    ? initialConfig.sttModel
+    : (cloudModels[0] || '');
+  const [sttModel, setSttModel] = useState(initialSttModel);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
   const ref = useDismissable(true, () => { if (!busy) onClose(); });
-
-  const activeProv = sttProviders.find((p) => p.provider === provider) || sttProviders[0];
-  const isSidecar = provider === 'sidecar';
-  const whisperModels = isSidecar ? (activeProv?.models || ['tiny', 'base', 'small', 'medium', 'large-v3', 'large-v3-turbo']) : [];
-  const cloudModels = !isSidecar ? (activeProv?.models || []) : [];
 
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
+      const effectiveSttModel = isSidecar ? null : (sttModel || cloudModels[0] || null);
       const payload = {
         sttProvider: provider,
-        ...(isSidecar ? { whisperModel } : { sttModel: sttModel || null }),
+        ...(isSidecar ? { whisperModel } : { sttModel: effectiveSttModel }),
       };
       const res = await api.retranscribeMeeting(meeting.id, payload);
       if (!res.ok) {
@@ -448,8 +455,15 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone }) {
               <select
                 value={provider}
                 onChange={(e) => {
-                  setProvider(e.target.value);
-                  setSttModel('');
+                  const nextProv = e.target.value;
+                  setProvider(nextProv);
+                  const pObj = sttProviders.find((p) => (p.provider || p.id) === nextProv);
+                  const models = pObj?.models || [];
+                  if (nextProv !== 'sidecar' && models.length > 0) {
+                    setSttModel(models[0]);
+                  } else {
+                    setSttModel('');
+                  }
                 }}
                 disabled={busy}
                 className="input appearance-none pr-9 cursor-pointer"
@@ -489,12 +503,11 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone }) {
               {cloudModels.length > 0 ? (
                 <div className="relative">
                   <select
-                    value={sttModel}
+                    value={sttModel || (cloudModels[0] || '')}
                     onChange={(e) => setSttModel(e.target.value)}
                     disabled={busy}
                     className="input appearance-none pr-9 cursor-pointer"
                   >
-                    <option value="">— Provider default —</option>
                     {cloudModels.map((m) => {
                       const mid = typeof m === 'string' ? m : (m?.id || m?.name || '');
                       return <option key={mid} value={mid}>{mid}</option>;
@@ -868,6 +881,7 @@ function Note({ data, todos, guildId, meetings, refetchTodos, onReload }) {
         <RetranscribeModal
           meeting={meeting}
           sttProviders={sttProviders}
+          initialConfig={{ sttProvider: data?.sttProvider, sttModel: data?.sttModel, whisperModel: data?.whisperModel }}
           onClose={() => setRetranscribeOpen(false)}
           onDone={onReload}
         />

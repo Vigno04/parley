@@ -312,5 +312,38 @@ test('createSidecarSTT normalizes and suppresses hallucinations and low-confiden
   assert.equal(result.words.length, 0);
 });
 
+test('resolveSttModel prioritizes dedicated stt models over llm_stt models', () => {
+  const fakeDb = {
+    getProvider: (name) => {
+      if (name === 'custom') {
+        return {
+          id: 'custom',
+          models: JSON.stringify([
+            { id: 'chat-llm-stt', caps: ['llm_stt', 'summarizer'] },
+            { id: 'whisper-dedicated', caps: ['stt'] },
+          ]),
+        };
+      }
+      return null;
+    },
+  };
+  const resolved = resolveSttModel({}, 'custom', fakeDb);
+  assert.equal(resolved, 'whisper-dedicated');
+});
+
+test('availableSttProviders exposes both id and provider fields', () => {
+  const fakeDb = {
+    listProviders: () => [
+      { id: 'prov1', name: 'Prov 1', caps: 'stt', models: JSON.stringify([{ id: 'm1', caps: ['stt'] }]) },
+    ],
+  };
+  const list = availableSttProviders(fakeDb);
+  for (const item of list) {
+    assert.ok(item.id, `expected item.id on ${item.provider}`);
+    assert.ok(item.provider, `expected item.provider on ${item.id}`);
+    assert.equal(item.id, item.provider);
+  }
+});
+
 
 
