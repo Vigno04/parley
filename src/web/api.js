@@ -13,7 +13,7 @@ import { buildTranscript, computeTalkTime } from '../pipeline/summarize.js';
 import { resolveSummaryLanguage } from '../adapters/summarizer/languages.js';
 import { SUMMARY_PROMPT } from '../adapters/summarizer/notes.js';
 import { listModels, clearModelCache, DEFAULT_MODELS } from '../adapters/summarizer/models.js';
-import { connectionStatus, setConnection } from '../store/secrets.js';
+import { connectionStatus, setConnection, assertSafeHttpUrl } from '../store/secrets.js';
 import { COMMAND_CATALOG } from '../commands/definitions.js';
 import { retryMeeting, retranscribeMeeting, retryPlan, RETRYABLE_STATUSES } from '../pipeline/retry.js';
 import { availableSttProviders } from '../adapters/stt/index.js';
@@ -712,12 +712,17 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null, env: 
     if (caps && !validCaps.includes(caps)) {
       return res.status(400).json({ error: `caps must be one of: ${validCaps.join(', ')}.` });
     }
+    if (baseUrl) {
+      try { assertSafeHttpUrl(String(baseUrl).trim(), 'Base URL'); } catch (e) {
+        return res.status(400).json({ error: e.message });
+      }
+    }
     const row = db.upsertProvider({
       id,
       name,
       kind: kind || 'openai-compatible',
       caps: caps || 'both',
-      baseUrl,
+      baseUrl: baseUrl ? String(baseUrl).trim() : baseUrl,
       apiKey,
       models,
     });
@@ -729,12 +734,23 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null, env: 
     const existing = db.getProvider(req.params.id);
     if (!existing) return res.status(404).json({ error: 'provider not found' });
     const { name, kind, caps, baseUrl, apiKey, models } = req.body || {};
+    const nextUrl = baseUrl !== undefined ? (baseUrl ? String(baseUrl).trim() : '') : (existing.base_url || '');
+    if (nextUrl) {
+      try { assertSafeHttpUrl(nextUrl, 'Base URL'); } catch (e) {
+        return res.status(400).json({ error: e.message });
+      }
+    }
+    const urlChanged = baseUrl !== undefined && nextUrl !== (existing.base_url || '');
+    const hasNewKey = typeof apiKey === 'string' && apiKey.trim().length > 0;
+    if (urlChanged && existing.api_key && !hasNewKey) {
+      return res.status(400).json({ error: 'Provide apiKey when changing baseUrl for a provider with a saved key.' });
+    }
     const row = db.upsertProvider({
       id: req.params.id,
       name: name ?? existing.name,
       kind: kind ?? existing.kind,
       caps: caps ?? existing.caps,
-      baseUrl: baseUrl !== undefined ? baseUrl : existing.base_url,
+      baseUrl: baseUrl !== undefined ? (nextUrl || null) : existing.base_url,
       apiKey: apiKey !== undefined ? apiKey : null, // null = keep existing
       models: models !== undefined ? models : existing.models,
     });
@@ -756,10 +772,20 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null, env: 
     const { id, kind, baseUrl, apiKey } = req.body || {};
     const existing = id ? db.getProvider(id) : null;
     const existingKey = existing?.api_key || (id ? env[id]?.apiKey : null) || null;
-    const keyToUse = (apiKey && apiKey.trim()) ? apiKey.trim() : (existingKey || null);
-    const urlToUse = (baseUrl !== undefined && baseUrl !== '')
-      ? baseUrl.trim()
-      : (existing?.base_url || (id ? (env[id]?.baseUrl || env[id]?.url) : '') || '');
+    const savedUrl = (existing?.base_url || (id ? (env[id]?.baseUrl || env[id]?.url) : '') || '').trim();
+    const requestedUrl = (baseUrl !== undefined && baseUrl !== '') ? String(baseUrl).trim() : '';
+    const urlToUse = requestedUrl || savedUrl;
+    if (urlToUse) {
+      try { assertSafeHttpUrl(urlToUse, 'Base URL'); } catch (e) {
+        return res.status(400).json({ error: e.message });
+      }
+    }
+    const hasNewKey = !!(apiKey && String(apiKey).trim());
+    const urlChanged = !!requestedUrl && requestedUrl !== savedUrl;
+    if (urlChanged && existingKey && !hasNewKey) {
+      return res.status(400).json({ error: 'Provide apiKey when testing a different baseUrl than the saved provider URL.' });
+    }
+    const keyToUse = hasNewKey ? String(apiKey).trim() : (urlChanged ? null : (existingKey || null));
     const kindToUse = kind || existing?.kind || 'openai-compatible';
 
     const dummy = {

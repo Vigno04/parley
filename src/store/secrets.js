@@ -48,17 +48,15 @@ function assertEnvSafe(value) {
   }
 }
 
-// Reject STT URLs that point at link-local / cloud-metadata / loopback-hijack
-// targets — a settable STT endpoint that we POST recorded audio to is an SSRF
-// primitive. http(s) only. Set ALLOW_REMOTE_STT=1 to permit private/remote
-// hosts (the intended self-hosted case is a LAN sidecar, so private ranges are
-// allowed by default; only the dangerous metadata/link-local ranges are blocked).
-function assertSttUrlSafe(value) {
-  if (!value) return; // clearing falls back to the default localhost sidecar
+// Reject URLs that point at link-local / cloud-metadata / loopback-hijack
+// targets — a settable endpoint that we POST audio or API keys to is an SSRF
+// primitive. http(s) only. Set ALLOW_REMOTE_STT=1 to permit blocked hosts.
+export function assertSafeHttpUrl(value, label = 'URL') {
+  if (!value) return;
   let url;
-  try { url = new URL(value); } catch { throw new Error('STT URL is not a valid URL.'); }
+  try { url = new URL(value); } catch { throw new Error(`${label} is not a valid URL.`); }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('STT URL must use http or https.');
+    throw new Error(`${label} must use http or https.`);
   }
   if (process.env.ALLOW_REMOTE_STT === '1') return;
   const host = url.hostname;
@@ -70,8 +68,12 @@ function assertSttUrlSafe(value) {
     /^fe80:/i.test(host) ||               // IPv6 link-local
     host === '[::]' || host === '0.0.0.0';
   if (blocked) {
-    throw new Error('STT URL points at a blocked address. Set ALLOW_REMOTE_STT=1 to override.');
+    throw new Error(`${label} points at a blocked address. Set ALLOW_REMOTE_STT=1 to override.`);
   }
+}
+
+function assertSttUrlSafe(value) {
+  assertSafeHttpUrl(value, 'STT URL');
 }
 
 /** Persist a single KEY=value to the env file (creating it if needed). */

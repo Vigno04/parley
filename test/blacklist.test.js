@@ -31,28 +31,27 @@ test('isUserBlacklisted matches by userId directly', () => {
   assert.equal(isUserBlacklisted([], '12345'), false);
 });
 
-test('isUserBlacklisted matches by member username, tag, and displayName', () => {
-  const blacklist = ['fredboat', 'lofi_bot', '111222'];
+test('isUserBlacklisted matches strictly on userId, never username, tag, or displayName', () => {
+  const blacklist = ['John Smith', 'fredboat', '111222'];
 
+  const memberJohn = {
+    id: '999001',
+    displayName: 'john',
+    user: { id: '999001', username: 'john', tag: 'john#0001' },
+  };
   const memberBot = {
     id: '999000',
     displayName: 'FredBoat Music',
     user: { id: '999000', username: 'FredBoat', tag: 'FredBoat#0001' },
   };
-
-  const memberHuman = {
-    id: '123456',
-    displayName: 'Alice',
-    user: { id: '123456', username: 'AliceW', tag: 'AliceW#1234' },
-  };
-
-  assert.equal(isUserBlacklisted(blacklist, '999000', memberBot), true); // matches username 'FredBoat'
-  assert.equal(isUserBlacklisted(blacklist, '123456', memberHuman), false);
-
   const memberById = {
     id: '111222',
     displayName: 'SomeBot',
     user: { id: '111222', username: 'other', tag: 'other#1234' },
   };
+
+  assert.equal(isUserBlacklisted(blacklist, '999001', memberJohn), false);
+  assert.equal(isUserBlacklisted(blacklist, '999000', memberBot), false);
   assert.equal(isUserBlacklisted(blacklist, '111222', memberById), true);
+  assert.equal(isUserBlacklisted(blacklist, '', memberById), true);
 });

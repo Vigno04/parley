@@ -165,11 +165,6 @@ export function openDb(path) {
       PRIMARY KEY (guild_id, user_id)
     )`);
   }
-  // Migration: restore 'both' capabilities for providers if previously defaulted to summarizer
-  try {
-    sql.prepare(`UPDATE providers SET caps = 'both' WHERE caps = 'summarizer'`).run();
-  } catch { /* ignore */ }
-
   return {
     sql,
     createMeeting({ guildId, channelId, channelName, startedAt }) {
@@ -618,6 +613,39 @@ export function openDb(path) {
     },
     deleteProvider(id) {
       sql.prepare(`DELETE FROM providers WHERE id = ?`).run(id);
+    },
+    seedProvidersFromEnv(envConfig = {}) {
+      const specs = [
+        { id: 'gemini', name: 'Gemini', kind: 'gemini', caps: 'both', key: envConfig.gemini?.apiKey, url: null },
+        { id: 'openai', name: 'OpenAI', kind: 'openai-compatible', caps: 'both', key: envConfig.openai?.apiKey, url: envConfig.openai?.baseUrl },
+        { id: 'opencode', name: 'OpenCode', kind: 'openai-compatible', caps: 'summarizer', key: envConfig.opencode?.apiKey, url: envConfig.opencode?.baseUrl },
+        { id: 'openrouter', name: 'OpenRouter', kind: 'openai-compatible', caps: 'summarizer', key: envConfig.openrouter?.apiKey, url: envConfig.openrouter?.baseUrl },
+      ];
+      let imported = 0;
+      for (const s of specs) {
+        if (!s.key || this.getProvider(s.id)) continue;
+        this.upsertProvider({
+          id: s.id,
+          name: s.name,
+          kind: s.kind,
+          caps: s.caps,
+          baseUrl: s.url || null,
+          apiKey: s.key,
+        });
+        imported++;
+      }
+      if (envConfig.ollama?.url && !this.getProvider('ollama') && process.env.OLLAMA_URL) {
+        this.upsertProvider({
+          id: 'ollama',
+          name: 'Ollama',
+          kind: 'ollama',
+          caps: 'summarizer',
+          baseUrl: envConfig.ollama.url,
+          apiKey: null,
+        });
+        imported++;
+      }
+      return imported;
     },
 
     // ── Custom display name management ─────────────────────────────────────

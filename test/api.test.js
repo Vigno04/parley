@@ -458,17 +458,7 @@ test('POST /api/providers/detect-models returns live models or empty', async () 
   } finally { close(); }
 });
 
-test('POST /api/providers/detect-models uses saved provider api_key when not passed in body', async () => {
-  const db = openDb(':memory:');
-  db.upsertProvider({
-    id: 'my-custom',
-    name: 'Custom',
-    kind: 'openai-compatible',
-    caps: 'summarizer',
-    baseUrl: 'http://127.0.0.1:12345/v1',
-    apiKey: 'my-secret-key',
-  });
-
+test('POST /api/providers/detect-models uses saved provider api_key only for the saved baseUrl', async () => {
   let authHeader = null;
   const mockApp = express();
   mockApp.get('/v1/models', (req, res) => {
@@ -476,6 +466,16 @@ test('POST /api/providers/detect-models uses saved provider api_key when not pas
     res.json({ data: [{ id: 'detected-model-1' }] });
   });
   const mockServer = await listen(mockApp);
+
+  const db = openDb(':memory:');
+  db.upsertProvider({
+    id: 'my-custom',
+    name: 'Custom',
+    kind: 'openai-compatible',
+    caps: 'summarizer',
+    baseUrl: `${mockServer.base}/v1`,
+    apiKey: 'my-secret-key',
+  });
 
   const { base, close } = await listen(appWith(db));
   try {
@@ -493,6 +493,33 @@ test('POST /api/providers/detect-models uses saved provider api_key when not pas
     assert.equal(body.ok, true);
     assert.deepEqual(body.models, ['detected-model-1']);
     assert.equal(authHeader, 'Bearer my-secret-key');
+
+    // Sending saved key to a DIFFERENT baseUrl must be rejected (400)
+    const exfil = await fetch(`${base}/api/providers/detect-models`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'my-custom',
+        baseUrl: 'https://evil.example.com/v1',
+      }),
+    });
+    assert.equal(exfil.status, 400);
+
+    // PATCH changing baseUrl without a new apiKey must be rejected (400)
+    const patchExfil = await fetch(`${base}/api/providers/my-custom`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ baseUrl: 'https://evil.example.com/v1' }),
+    });
+    assert.equal(patchExfil.status, 400);
+
+    // Link-local / metadata baseUrl must be rejected (400)
+    const ssrf = await fetch(`${base}/api/providers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'bad-ssrf', name: 'Bad', baseUrl: 'http://169.254.169.254/latest' }),
+    });
+    assert.equal(ssrf.status, 400);
   } finally {
     close();
     mockServer.close();

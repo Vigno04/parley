@@ -6,6 +6,23 @@ import { OpenCodeSummarizer } from './opencode.js';
 import { OpenRouterSummarizer } from './openrouter.js';
 import { FallbackSummarizer } from './fallback.js';
 import { DEFAULT_MODELS } from './models.js';
+import { config as envConfig } from '../../config/env.js';
+
+function envProviderRow(providerId, env = envConfig) {
+  const entry = env?.[providerId];
+  if (!entry) return null;
+  if (providerId === 'ollama') {
+    const url = entry.baseUrl || entry.url;
+    return url ? { id: 'ollama', kind: 'ollama', base_url: url, api_key: null } : null;
+  }
+  if (!entry.apiKey) return null;
+  return {
+    id: providerId,
+    kind: providerId === 'gemini' ? 'gemini' : 'openai-compatible',
+    base_url: entry.baseUrl || entry.url || null,
+    api_key: entry.apiKey,
+  };
+}
 
 // Build a summarizer from a provider DB row ({ id, kind, base_url, api_key, … })
 // and a model id. The `kind` selects the adapter class.
@@ -40,7 +57,7 @@ export function getSummarizer(cfg = {}, dbOrEnv = null) {
 
   let row;
   if (dbOrEnv && typeof dbOrEnv.getProvider === 'function') {
-    row = dbOrEnv.getProvider(providerId);
+    row = dbOrEnv.getProvider(providerId) || envProviderRow(providerId);
     if (!row) throw new Error(`Provider "${providerId}" not found. Add it from the dashboard.`);
   } else {
     // env fallback
@@ -65,7 +82,7 @@ export function getSummarizer(cfg = {}, dbOrEnv = null) {
   return new FallbackSummarizer(primary, () => {
     let fbRow;
     if (dbOrEnv && typeof dbOrEnv.getProvider === 'function') {
-      fbRow = dbOrEnv.getProvider(fbProvider);
+      fbRow = dbOrEnv.getProvider(fbProvider) || envProviderRow(fbProvider);
       if (!fbRow) throw new Error(`Fallback provider "${fbProvider}" not found.`);
     } else {
       const env = dbOrEnv || {};

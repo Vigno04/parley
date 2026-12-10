@@ -1,8 +1,8 @@
 // src/voice/blacklist.js
 
 /**
- * Normalizes user blacklist input into an array of clean string identifiers.
- * Supports string arrays, JSON strings, and comma/whitespace-separated strings.
+ * Normalizes user blacklist input into an array of clean Discord user IDs.
+ * Supports string arrays, JSON arrays, and comma/whitespace-separated strings.
  */
 export function parseBlacklist(val) {
   if (!val) return [];
@@ -29,35 +29,22 @@ export function parseBlacklist(val) {
 
 /**
  * Checks whether a user/member is blacklisted.
- * Matches against Discord snowflake IDs, usernames, tags, or display names.
+ * Matches strictly on Discord user IDs (never usernames, tags, or display names)
+ * so display-name collisions cannot drop speech from the wrong person.
  *
  * @param {string[]|string} blacklist
  * @param {string} userId
- * @param {object|null} member Discord GuildMember or minimal mock { id, displayName, user: { id, username, tag } }
+ * @param {object|null} member Optional Discord GuildMember fallback for id lookup
  * @returns {boolean}
  */
 export function isUserBlacklisted(blacklist, userId, member = null) {
   const list = parseBlacklist(blacklist);
   if (list.length === 0) return false;
 
-  const uid = String(userId || '').replace(/[<@!>]/g, '').trim().toLowerCase();
+  const uid = String(userId || member?.id || member?.user?.id || '')
+    .replace(/[<@!>]/g, '')
+    .trim();
+  if (!uid) return false;
 
-  for (const item of list) {
-    const target = item.toLowerCase();
-    if (!target) continue;
-
-    // Match directly by userId
-    if (uid && uid === target) return true;
-
-    // Match against member attributes if available
-    if (member) {
-      if (member.id && String(member.id).toLowerCase() === target) return true;
-      if (member.user?.id && String(member.user.id).toLowerCase() === target) return true;
-      if (member.user?.username && member.user.username.toLowerCase() === target) return true;
-      if (member.user?.tag && member.user.tag.toLowerCase() === target) return true;
-      if (member.displayName && member.displayName.toLowerCase() === target) return true;
-    }
-  }
-
-  return false;
+  return list.includes(uid);
 }
