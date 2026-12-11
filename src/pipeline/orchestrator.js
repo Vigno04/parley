@@ -80,6 +80,7 @@ async function processMeetingInner(db, meetingId, opts, signal) {
   // the meeting), stop here — don't save partial results or run the summarizer.
   if (signal.aborted) {
     clearMeetingProgress(meetingId);
+    db.setTranscriptionComplete(meetingId, false);
     db.setMeetingStatus(meetingId, 'transcription_failed');
     const err = new Error('Transcription cancelled by user');
     err.userMessage = 'Transcription was cancelled.';
