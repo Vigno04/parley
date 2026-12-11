@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { useGuild } from '../GuildContext.jsx';
@@ -377,9 +378,10 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
   const whisperModels = isSidecar ? (activeProv?.models || ['tiny', 'base', 'small', 'medium', 'large-v3', 'large-v3-turbo']) : [];
   const cloudModels = !isSidecar ? (activeProv?.models || []) : [];
 
+  const modelId = (m) => (typeof m === 'string' ? m : (m?.id || m?.name || ''));
   const initialSttModel = (provider === initialConfig?.sttProvider && initialConfig?.sttModel)
     ? initialConfig.sttModel
-    : (cloudModels[0] || '');
+    : modelId(cloudModels[0]);
   const [sttModel, setSttModel] = useState(initialSttModel);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -391,7 +393,7 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
     setBusy(true);
     setErr(null);
     try {
-      const effectiveSttModel = isSidecar ? null : (sttModel || cloudModels[0] || null);
+      const effectiveSttModel = isSidecar ? null : (sttModel || modelId(cloudModels[0]) || null);
       const payload = {
         sttProvider: provider,
         ...(isSidecar ? { whisperModel } : { sttModel: effectiveSttModel }),
@@ -420,7 +422,7 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
     onClose?.();
   }
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in">
       <div ref={ref} className="card p-6 w-full max-w-md shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
@@ -460,7 +462,7 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
                   const pObj = sttProviders.find((p) => (p.provider || p.id) === nextProv);
                   const models = pObj?.models || [];
                   if (nextProv !== 'sidecar' && models.length > 0) {
-                    setSttModel(models[0]);
+                    setSttModel(modelId(models[0]));
                   } else {
                     setSttModel('');
                   }
@@ -503,7 +505,7 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
               {cloudModels.length > 0 ? (
                 <div className="relative">
                   <select
-                    value={sttModel || (cloudModels[0] || '')}
+                    value={sttModel || modelId(cloudModels[0])}
                     onChange={(e) => setSttModel(e.target.value)}
                     disabled={busy}
                     className="input appearance-none pr-9 cursor-pointer"
@@ -553,7 +555,8 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
