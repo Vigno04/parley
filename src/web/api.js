@@ -183,6 +183,31 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null, env: 
           await postNotes({ client: c, meeting, cfg, notes, talktime });
         }
       : null;
+    const plan = retryPlan(db, id, { dataDir: env.dataDir });
+    if (!plan.ok) {
+      return res.status(502).json({
+        error: plan.reason || 'Retry failed.',
+        ok: false,
+        action: plan.action,
+        status: meeting.status,
+        reason: plan.reason,
+      });
+    }
+
+    if (plan.action === 'retranscribe') {
+      db.setMeetingStatus(id, 'processing');
+      retryMeeting(db, id, { dataDir: env.dataDir, deliver }).catch((e) => {
+        console.error(`[api] background retry/retranscribe failed for meeting ${id}:`, e);
+      });
+      return res.status(202).json({
+        ok: true,
+        started: true,
+        action: 'retranscribe',
+        status: 'processing',
+        meeting: db.getMeeting(id),
+      });
+    }
+
     try {
       const result = await retryMeeting(db, id, { dataDir: env.dataDir, deliver });
       if (!result.ok) return res.status(502).json({ error: result.reason || 'Retry failed.', ...result });
@@ -215,27 +240,24 @@ export function apiRouter({ db, bot = null, client = null, sidecar = null, env: 
         }
       : null;
 
-    try {
-      const result = await retranscribeMeeting(db, id, {
-        dataDir: env.dataDir,
-        deliver,
-        sttProvider: typeof sttProvider === 'string' && sttProvider ? sttProvider : undefined,
-        whisperModel: typeof whisperModel === 'string' && whisperModel ? whisperModel : undefined,
-        sttModel: typeof sttModel === 'string' && sttModel.trim() ? sttModel.trim() : undefined,
-      });
-      if (!result.ok) {
-        return res.status(502).json({ error: result.reason || 'Retranscription failed.', ...result });
-      }
-      res.json({
-        ok: true,
-        ...result,
-        meeting: db.getMeeting(id),
-        summary: db.getSummary(id),
-        utterances: db.listUtterances(id),
-      });
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
+    db.setMeetingStatus(id, 'processing');
+    retranscribeMeeting(db, id, {
+      dataDir: env.dataDir,
+      deliver,
+      sttProvider: typeof sttProvider === 'string' && sttProvider ? sttProvider : undefined,
+      whisperModel: typeof whisperModel === 'string' && whisperModel ? whisperModel : undefined,
+      sttModel: typeof sttModel === 'string' && sttModel.trim() ? sttModel.trim() : undefined,
+    }).catch((e) => {
+      console.error(`[api] background retranscribe failed for meeting ${id}:`, e);
+    });
+
+    res.status(202).json({
+      ok: true,
+      started: true,
+      action: 'retranscribe',
+      status: 'processing',
+      meeting: db.getMeeting(id),
+    });
   });
 
   // Track active and recent comparison benchmark jobs per meeting

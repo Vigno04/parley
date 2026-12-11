@@ -386,7 +386,7 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
-  const ref = useDismissable(true, () => { if (!busy) onClose(); });
+  const ref = useDismissable(true, () => { onClose?.(); });
 
   async function submit(e) {
     e.preventDefault();
@@ -412,13 +412,7 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
     }
   }
 
-  async function handleCancel() {
-    if (busy) {
-      try {
-        await api.cancelMeeting(meeting.id);
-      } catch { /* ignore */ }
-    }
-    setBusy(false);
+  function handleClose() {
     onClose?.();
   }
 
@@ -436,7 +430,8 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
             </p>
           </div>
           <button
-            onClick={handleCancel}
+            type="button"
+            onClick={handleClose}
             className="text-muted hover:text-ink text-lg leading-none p-1"
             aria-label="Close"
           >
@@ -533,10 +528,10 @@ function RetranscribeModal({ meeting, sttProviders = [], onClose, onDone, initia
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
             <button
               type="button"
-              onClick={handleCancel}
+              onClick={handleClose}
               className="btn btn-ghost !py-1.5"
             >
-              {busy ? 'Interrupt & Cancel' : 'Cancel'}
+              Close
             </button>
             <button
               type="submit"
